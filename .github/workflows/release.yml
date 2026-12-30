@@ -34,6 +34,8 @@ env:
   NDK_VERSION: 28.2.13676358
   CMAKE_VERSION: 3.22.1
   BUILD_TOOLS_VERSION: 36.0.0
+  PYTHON_VERSION: "3.14"
+  GAME: 010015100B514000 # the profile the tests are built for (any does; they test code, not the game)
   RUST_VERSION: 1.100.1
   DOTNET_SDK_VERSION: 10.0.405
   FONTTOOLS_VERSION: 4.67.0
@@ -88,6 +90,45 @@ jobs:
             [ "$code" -gt "$previous" ] || fail "versionCode $code is not higher than $last's $previous"
           fi
           { echo "version=$version"; echo "code=$code"; echo "kind=$kind"; } >> "$GITHUB_OUTPUT"
+
+  # The tests that run on Linux, beside the build so they add no time to a release. tests.yml runs the whole set, on Macs, for pull requests and main.
+  tests:
+    name: Tests
+    needs: version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Python packages the tools import
+        run: python -m pip install -q lz4 "capstone>=5,<6" "fonttools==$FONTTOOLS_VERSION"
+
+      - name: Tool and launcher tests
+        env:
+          DM_GAME: ${{ env.GAME }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          run() {
+            log="$RUNNER_TEMP/logs/$(basename "$1").log"
+            python -m unittest "$1" > "$log" 2>&1 || { echo "::group::FAILED $1"; tail -40 "$log"; echo "::endgroup::"; return 1; }
+          }
+          export -f run
+          ls dm/tools/tests/test_*.py | xargs -P "$(nproc)" -I{} bash -c 'run {}'
+
+      - name: Host unit tests
+        if: success() || failure()
+        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" run
 
   build:
     name: Build
@@ -229,7 +270,7 @@ jobs:
   # The only job that sees the key. It runs no code from the repository.
   sign:
     name: Sign
-    needs: [version, build]
+    needs: [version, tests, build]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
