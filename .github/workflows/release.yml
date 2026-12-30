@@ -292,6 +292,8 @@ jobs:
       contents: write # create the release and upload the files
       id-token: write # sign the attestation
       attestations: write # store it
+    outputs:
+      attempt: ${{ github.run_attempt }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
       VERSION_CODE: ${{ needs.version.outputs.code }}
@@ -325,14 +327,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          changes=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" -q .body)
+          # The changes are the commit titles since the last release: feat, fix and perf, the ones a player notices
+          last=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 --json tagName -q '[.[].tagName | select(startswith("v"))][0] // ""')
+          titles=""
+          if [ -n "$last" ]; then
+            titles=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$last...$GITHUB_REF_NAME?per_page=100" -q '.commits[].commit.message | split("\n")[0]')
+          fi
+          section() {
+            list=$(sed -nE "s/^$1(\([^)]*\))?!?: *//p" <<< "$titles" |
+              awk 'NR <= 60 { print "- " toupper(substr($0, 1, 1)) substr($0, 2) }')
+            [ -z "$list" ] || printf '## %s\n\n%s\n\n' "$2" "$list"
+          }
           {
             echo "**Asterwake $VERSION**"
             echo
             echo "**Update type:** $KIND"
             echo
-            echo "$changes"
-            echo
+            section feat New
+            section fix Fixes
+            section perf Performance
+            [ -z "$last" ] || { echo "**Full changelog:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$last...$GITHUB_REF_NAME"; echo; }
             echo "## Files"
             echo
             echo "- \`asterwake-$VERSION.apk\`: the app (\`dev.asterwake.android\`, version code $VERSION_CODE)"
@@ -347,3 +361,15 @@ jobs:
           prerelease=(); [ "$KIND" != preview ] || prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --verify-tag "${prerelease[@]}" \
             --title "Asterwake $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  announce:
+    name: Announce
+    needs: [version, publish]
+    uses: ./.github/workflows/discord-release.yml
+    permissions:
+      contents: read
+    with:
+      tag: ${{ github.ref_name }}
+      published_attempt: ${{ needs.publish.outputs.attempt }}
+    secrets:
+      DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
