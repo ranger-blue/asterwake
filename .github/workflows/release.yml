@@ -1,10 +1,9 @@
-# Builds, signs and drafts a release when a version tag is pushed:
+# Builds, signs and publishes a release when a version tag is pushed:
 #
 #   git tag v2.0.5 && git push origin v2.0.5
 #
 # The tag must match android/release.properties. The tests run first; the build has no signing key and uses no cache; the signing job runs no code from the
-# repository and waits for the owner's approval; the release is left as a draft, which the owner tries on a phone and publishes by hand (publishing it by hand
-# also starts the announcement workflow, which a release published by this one would not).
+# repository and waits for the owner's approval, after which the release is published.
 #
 # The `release` environment holds the key: secrets NX_SIGN_STORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS. It opens only to v* tags, with the owner as reviewer.
 # The certificate is the published app's; a fork sets the environment variable RELEASE_CERT_SHA256 to its own.
@@ -290,7 +289,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Draft release
+    name: Release
     needs: [version, sign]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -327,7 +326,7 @@ jobs:
         with:
           subject-path: out/*
 
-      - name: Draft release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -351,5 +350,5 @@ jobs:
             echo "To check where a file was built: \`gh attestation verify asterwake-$VERSION.apk -R $GITHUB_REPOSITORY\`"
           } > "$RUNNER_TEMP/notes.md"
           prerelease=(); [ "$KIND" != preview ] || prerelease=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --draft --verify-tag "${prerelease[@]}" \
+          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --verify-tag "${prerelease[@]}" \
             --title "Asterwake $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
