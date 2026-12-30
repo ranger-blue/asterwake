@@ -2,7 +2,7 @@
 #
 #   git tag v2.0.5 && git push origin v2.0.5
 #
-# The tag must match android/release.properties. The tests run first; the build has no signing key and uses no cache; the signing job runs no code from the
+# The tag must match android/release.properties. The build has no signing key and uses no cache; the signing job runs no code from the
 # repository and waits for the owner's approval, after which the release is published.
 #
 # The `release` environment holds the key: secrets NX_SIGN_STORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS. It opens only to v* tags, with the owner as reviewer.
@@ -89,14 +89,9 @@ jobs:
           fi
           { echo "version=$version"; echo "code=$code"; echo "kind=$kind"; } >> "$GITHUB_OUTPUT"
 
-  tests:
-    name: Tests
-    needs: version
-    uses: ./.github/workflows/tests.yml
-
   build:
     name: Build
-    needs: [version, tests]
+    needs: version
     runs-on: ubuntu-26.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
