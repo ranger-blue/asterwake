@@ -91,9 +91,32 @@ jobs:
           fi
           { echo "version=$version"; echo "code=$code"; echo "kind=$kind"; } >> "$GITHUB_OUTPUT"
 
-  # The tests that run on Linux, beside the build so they add no time to a release. tests.yml runs the whole set, on Macs, for pull requests and main.
-  tests:
-    name: Tests
+  # The tests that run on Linux; the build waits for them. tests.yml runs the whole set, on Macs, for pull requests and main.
+  host:
+    name: Host
+    needs: version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Host unit tests
+        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" run
+
+      - name: ThreadSanitizer (audio, HID and guest memory)
+        if: success() || failure()
+        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" tsan memory-tsan
+
+      - name: Texture layout and deswizzle tests
+        if: success() || failure()
+        run: |
+          make -C dm/gfx/tex/tests t_tex
+          dm/gfx/tex/tests/t_tex
+
+  tools:
+    name: Tools
     needs: version
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -111,28 +134,59 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Python packages the tools import
-        run: python -m pip install -q lz4 "capstone>=5,<6" "fonttools==$FONTTOOLS_VERSION"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
 
-      - name: Tool and launcher tests
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q spirv-tools
+          python -m pip install -q lz4 "capstone>=5,<6" "fonttools==$FONTTOOLS_VERSION"
+
+      # The committed translator's launcher is a Mac binary; its assembly runs anywhere
+      - name: Translator
+        run: |
+          printf '#!/bin/sh\nexec dotnet "%s/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.dll" "$@"\n' "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/dmsh_xlate"
+          chmod +x "$RUNNER_TEMP/dmsh_xlate"
+          echo "DMSH_TEST_XLATE=$RUNNER_TEMP/dmsh_xlate" >> "$GITHUB_ENV"
+
+      - name: Tool, launcher and shader translator tests
         env:
           DM_GAME: ${{ env.GAME }}
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           run() {
-            log="$RUNNER_TEMP/logs/$(basename "$1").log"
+            log="$RUNNER_TEMP/logs/$(echo "$1" | tr / _).log"
             python -m unittest "$1" > "$log" 2>&1 || { echo "::group::FAILED $1"; tail -40 "$log"; echo "::endgroup::"; return 1; }
           }
           export -f run
-          ls dm/tools/tests/test_*.py | xargs -P "$(nproc)" -I{} bash -c 'run {}'
+          ls dm/tools/tests/test_*.py dm/gfx/tests/test_*.py | xargs -P "$(nproc)" -I{} bash -c 'run {}'
 
-      - name: Host unit tests
+  sanitizers:
+    name: Sanitizers
+    needs: version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ASan and UBSan, host unit tests
+        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" asan
+
+      - name: ASan and UBSan, texture tests
         if: success() || failure()
-        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" run
+        run: make -C dm/gfx/tex/tests asan
+
+      - name: ThreadSanitizer, the host tests that start threads
+        if: success() || failure()
+        run: make -k -C dm/host/tests GAME="$GAME" -j"$(nproc)" tsan-threads
 
   build:
     name: Build
-    needs: version
+    needs: [version, host, tools, sanitizers]
     runs-on: ubuntu-26.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -270,7 +324,7 @@ jobs:
   # The only job that sees the key. It runs no code from the repository.
   sign:
     name: Sign
-    needs: [version, tests, build]
+    needs: [version, build]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
