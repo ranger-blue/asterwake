@@ -3,9 +3,9 @@
 #   git tag v2.0.5 && git push origin v2.0.5
 #
 # The tag must match android/release.properties. The build has no signing key and uses no cache; the signing job runs no code from the
-# repository and waits for the owner's approval, after which the release is published.
+# repository.
 #
-# The `release` environment holds the key: secrets NX_SIGN_STORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS. It opens only to v* tags, with the owner as reviewer.
+# The `release` environment holds the key: secrets NX_SIGN_STORE_BASE64, NX_SIGN_ALIAS and NX_SIGN_PASS. It opens only to v* tags.
 # The certificate is the published app's; a fork sets the environment variable RELEASE_CERT_SHA256 to its own.
 #
 # The parts that are built elsewhere and cannot be rebuilt byte for byte (the Turnip drivers, Mesa's OpenGL and the FSR 4.1 Lite shaders)

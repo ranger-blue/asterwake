@@ -6,7 +6,7 @@ Pushing a tag `v<version>` runs [release.yml](../.github/workflows/release.yml),
 |---|---|
 | Version | checks the tag against [android/release.properties](../android/release.properties) and that `versionCode` is higher than the last release's |
 | Build | builds the unsigned APK, the source archive and the manifest, with no key and no cache |
-| Sign | waits for the owner's approval, checks the package and version, signs and checks the certificate; it runs no code from the repository |
+| Sign | checks the package and version, signs and checks the certificate; it runs no code from the repository |
 | Release | writes the checksums, records the build provenance and publishes the release with its changes |
 | Announce | posts the release to Discord ([discord-release.yml](../.github/workflows/discord-release.yml)) |
 
@@ -16,12 +16,11 @@ The tests run in [tests.yml](../.github/workflows/tests.yml) on pull requests an
 
 These need the repository's admin and the [GitHub CLI](https://cli.github.com). `R` is the repository, as `owner/name`.
 
-1. **The `release` environment**, with the owner as reviewer, open to version tags only:
+1. **The `release` environment**, open to version tags only:
 
    ```sh
    gh api -X PUT "repos/$R/environments/release" --input - <<JSON
-   {"reviewers": [{"type": "User", "id": $(gh api user -q .id)}],
-    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
    JSON
    gh api -X POST "repos/$R/environments/release/deployment-branch-policies" -f name='v*' -f type=tag
    ```
@@ -67,7 +66,7 @@ The announcement uses the repository secret `DISCORD_RELEASE_WEBHOOK` and the va
    git tag v<version> && git push origin v<version>
    ```
 
-3. In **Actions**, open the run, choose **Review deployments**, tick `release` and approve. The release is published when the run finishes.
+3. The release is published when the run in **Actions** finishes.
 
 The changes listed in the release are the titles of the commits since the last one that start with `feat`, `fix` or `perf`. The text can be edited on the release's page.
 
